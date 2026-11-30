@@ -49,7 +49,8 @@ using namespace std::chrono_literals;
 // These groups take far less than the solo budget, so with it every call would
 // run on the calling thread alone; the tests that check the solo phase pass
 // their budget explicitly.
-[[maybe_unused]] const auto default_budget = parallel::SetSoloBudget(0ns);
+[[maybe_unused]] const bool default_start_all =
+    parallel::start_all_threads.exchange(true);
 
 // n_groups groups of one element each, which makes every chunk weigh the same.
 std::vector<index_t> FlatIndptr(index_t n_groups) {

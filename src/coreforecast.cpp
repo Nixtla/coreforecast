@@ -1028,11 +1028,9 @@ PYBIND11_MODULE(_lib, m) {
   ga_mod.def(
       "_set_start_all_threads",
       [](bool start_all) {
-        return parallel::SetSoloBudget(start_all ? parallel::nanoseconds{0}
-                                                 : parallel::kSoloBudget)
-                   .count() == 0;
+        return parallel::start_all_threads.exchange(start_all);
       },
       "start_all"_a);
   ga_mod.def("_start_all_threads",
-             [] { return parallel::SoloBudget().count() == 0; });
+             [] { return parallel::start_all_threads.load(); });
 }

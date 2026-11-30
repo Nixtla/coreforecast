@@ -31,14 +31,11 @@ inline constexpr nanoseconds kWorkPerThread{50'000};
 
 inline constexpr nanoseconds kSoloBudget{10'000};
 
-inline std::atomic<index_t> solo_budget_ns{kSoloBudget.count()};
+inline std::atomic<bool> start_all_threads{false};
 
 inline nanoseconds SoloBudget() {
-  return nanoseconds{solo_budget_ns.load(std::memory_order_relaxed)};
-}
-
-inline nanoseconds SetSoloBudget(nanoseconds budget) {
-  return nanoseconds{solo_budget_ns.exchange(budget.count())};
+  return start_all_threads.load(std::memory_order_relaxed) ? nanoseconds{0}
+                                                           : kSoloBudget;
 }
 
 struct Progress {
