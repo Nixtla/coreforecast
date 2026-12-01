@@ -33,6 +33,7 @@ if TYPE_CHECKING:
 class _BaseLagTransform(abc.ABC):
     lag: int
     stats_: np.ndarray
+    _pending_first: Optional[np.ndarray] = None
 
     @property
     def _update_lag(self) -> int:
@@ -79,7 +80,34 @@ class _BaseLagTransform(abc.ABC):
         else:
             concat_fn = np.vstack
         out.stats_ = concat_fn([tfm.stats_ for tfm in transforms])
+        if any(tfm._pending_first is not None for tfm in transforms):
+            out._pending_first = np.concatenate(
+                [
+                    tfm._pending_first
+                    if tfm._pending_first is not None
+                    else np.zeros(tfm.stats_.shape[0], dtype=bool)
+                    for tfm in transforms
+                ]
+            )
         return out
+
+    def _track_short_history(self, ga: "GroupedArray", skipna: bool) -> None:
+        # The fitted transform had no eligible position within these groups.
+        # Keep the normal update path unchanged when no group is short.
+        pending = None if skipna else np.diff(ga.indptr) <= self.lag
+        self._pending_first = pending if pending is not None and pending.any() else None
+
+    def _first_observation(self, x: np.ndarray) -> Optional[np.ndarray]:
+        # An older fitted object has no flag. Do not guess whether its
+        # saved NaN meant an empty or a poisoned accumulator.
+        pending = self._pending_first
+        if pending is None:
+            return None
+        first = pending & ~np.isnan(x)
+        pending[first] = False
+        if not pending.any():
+            self._pending_first = None
+        return first
 
 
 class Lag(_BaseLagTransform):
@@ -389,6 +417,8 @@ class _ExpandingBase(_BaseLagTransform):
     def take(self, idxs: np.ndarray) -> "_ExpandingBase":
         out = self.__class__(self.lag, self.skipna)
         out.stats_ = self.stats_[idxs].copy()
+        if self._pending_first is not None:
+            out._pending_first = self._pending_first[idxs].copy()
         return out
 
 
@@ -418,10 +448,14 @@ class ExpandingMean(_ExpandingCounted):
         out, n = ga._expanding_mean(self.lag, self.skipna)
         cumsum = n * _last_of_each(out, ga.indptr)
         self.stats_ = np.hstack([n[:, None], cumsum[:, None]])
+        self._track_short_history(ga, self.skipna)
         return out
 
     def update(self, ga: "GroupedArray") -> np.ndarray:
         x = ga._index_from_end(self._update_lag)
+        first = self._first_observation(x)
+        if first is not None:
+            self.stats_[first] = 0.0
         keep = self._keep(x)
         self.stats_[:, 0] += keep
         self.stats_[:, 1] += np.where(keep, x, 0.0)
@@ -546,11 +580,15 @@ class ExponentiallyWeightedMean(_BaseLagTransform):
     def transform(self, ga: "GroupedArray") -> np.ndarray:
         out = ga._exponentially_weighted_mean(self.lag, self.alpha, self.skipna)
         self.stats_ = _last_of_each(out, ga.indptr)
+        self._track_short_history(ga, self.skipna)
         return out
 
     def update(self, ga: "GroupedArray") -> np.ndarray:
         x = ga._index_from_end(self._update_lag)
         ewm = self.alpha * x + (1 - self.alpha) * self.stats_
+        first = self._first_observation(x)
+        if first is not None:
+            ewm[first] = x[first]
         if self.skipna:
             # a NaN forward-fills the previous mean, and a NaN state, a group
             # the driver skipped because its lagged history had no value, takes
@@ -562,5 +600,7 @@ class ExponentiallyWeightedMean(_BaseLagTransform):
 
     def take(self, idxs: np.ndarray) -> "ExponentiallyWeightedMean":
         out = copy.deepcopy(self)
-        out.stats_ = out.stats_[idxs].copy()
+        out.stats_ = self.stats_[idxs].copy()
+        if self._pending_first is not None:
+            out._pending_first = self._pending_first[idxs].copy()
         return out
