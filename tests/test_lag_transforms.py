@@ -347,3 +347,49 @@ def test_update_matches_transform(name, skipna, series, dtype):
 @pytest.mark.parametrize("dtype", [np.float32, np.float64])
 def test_update_matches_transform_with_skipna(name, series, dtype):
     check_update_matches_transform(name, True, series, dtype)
+
+
+@pytest.mark.parametrize("name", ["ExpandingMean", "ExponentiallyWeightedMean"])
+@pytest.mark.parametrize("lag", [1, 2, 3])
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_first_short_history_update_matches_transform(name, lag, dtype):
+    factory = functools.partial(update_consistency_tfms[name], lag, False)
+    groups = [[], [5.0] * lag, [np.nan] * lag, [2.0] * (lag + 3)]
+    tfm = factory()
+    tfm.transform(consistency_ga(groups, dtype))
+    batch = [g + [0.0] for g in groups]
+    expected = factory().transform(consistency_ga(batch, dtype))
+    np.testing.assert_array_equal(
+        tfm.update(consistency_ga(groups, dtype)),
+        expected[np.cumsum([len(g) for g in batch]) - 1],
+    )
+
+
+@pytest.mark.parametrize("name", ["ExpandingMean", "ExponentiallyWeightedMean"])
+def test_short_history_state_survives_take_stack_and_pickle(name):
+    import pickle
+
+    factory = functools.partial(update_consistency_tfms[name], 1, False)
+
+    def grouped(groups):
+        return consistency_ga(groups, np.float64)
+
+    short = factory()
+    short.transform(grouped([[10.0], [20.0]]))
+    old = factory()
+    old.transform(grouped([[5.0], [9.0, 10.0]]))
+    if "_pending_first" in vars(old):
+        del old._pending_first
+    combined = lag_tf._BaseLagTransform.stack(
+        [old, pickle.loads(pickle.dumps(short)).take(np.array([1, 0]))]
+    )
+    np.testing.assert_array_equal(
+        combined.update(grouped([[5.0], [9.0, 10.0], [20.0], [10.0]])),
+        [np.nan, 9.5, 20.0, 10.0],
+    )
+    # Repeated one-row inputs model a retained lag buffer. An actual NaN
+    # after initialization must not turn that buffer into a new group.
+    combined.update(grouped([[6.0], [10.0, 11.0], [np.nan], [np.nan]]))
+    assert np.isnan(
+        combined.update(grouped([[7.0], [11.0, 12.0], [30.0], [40.0]]))[2:]
+    ).all()
