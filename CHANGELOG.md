@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Bug fixes
+
+- Without `skipna`, `update` of `ExpandingMean`, `ExpandingStd`,
+  `ExpandingMin`, `ExpandingMax` and `ExponentiallyWeightedMean` returned NaN
+  forever for a series whose history was no longer than the lag, while the
+  transform starts from the first value. The transform leaves such a series
+  without stats, and `update` only seeded them with `skipna`. It now seeds them
+  in both modes (Nixtla/mlforecast#860).
+
 ## 0.0.20
 
 ### Bug fixes
