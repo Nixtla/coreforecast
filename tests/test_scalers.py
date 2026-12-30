@@ -163,6 +163,26 @@ def test_difference_correctness(data, indptr, dtype):
     np.testing.assert_equal(combined.tails_, np.tile(sc.tails_, 2))
 
 
+@pytest.mark.parametrize("dtype", dtypes)
+def test_zero_lag_difference_update(dtype):
+    sc = Difference(d=0)
+    sc.fit_transform(GroupedArray(np.arange(6, dtype=dtype), np.array([0, 2, 6])))
+    new = GroupedArray(np.array([7, np.nan, 12], dtype=dtype), np.array([0, 2, 3]))
+    updated = sc.update(new)
+    np.testing.assert_array_equal(updated, new.data)
+    assert updated.dtype == dtype
+    assert not np.shares_memory(updated, new.data)
+
+
+@pytest.mark.parametrize("dtype", dtypes)
+def test_zero_lag_difference_take(dtype):
+    sc = Difference(d=0)
+    sc.fit_transform(GroupedArray(np.arange(6, dtype=dtype), np.array([0, 2, 6])))
+    subset = sc.take(np.array([1]))
+    preds = GroupedArray(np.array([7, 9], dtype=dtype), np.array([0, 2]))
+    np.testing.assert_array_equal(subset.inverse_transform(preds), preds.data)
+
+
 @pytest.mark.parametrize("dtype", [np.float32, np.float64])
 def test_differences_correctness(data, indptr, dtype):
     data = data.astype(dtype)

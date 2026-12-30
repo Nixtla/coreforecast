@@ -334,9 +334,7 @@ class Difference:
 
         Returns:
             np.ndarray: Array with the updated data."""
-        tails_indptr = np.arange(
-            0, ga.indptr.size * self.d, self.d, dtype=_indptr_dtype
-        )
+        tails_indptr = np.arange(ga.indptr.size, dtype=_indptr_dtype) * self.d
         if self.tails_.size != tails_indptr[-1]:
             raise ValueError("Number of tails doesn't match the number of groups")
         tails_ga = GroupedArray(self.tails_, tails_indptr, num_threads=ga.num_threads)
@@ -348,7 +346,10 @@ class Difference:
 
     def take(self, idxs: np.ndarray) -> "Difference":
         out = Difference(self.d)
-        out.tails_ = self.tails_.reshape(-1, self.d)[idxs].ravel()
+        if self.d == 0:
+            out.tails_ = self.tails_.copy()
+        else:
+            out.tails_ = self.tails_.reshape(-1, self.d)[idxs].ravel()
         return out
 
     @staticmethod
