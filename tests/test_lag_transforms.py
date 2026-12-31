@@ -297,7 +297,7 @@ def consistency_ga(arrays, dtype):
     )
 
 
-def assert_updates_match_transform(factory, arrays, dtype, err_msg):
+def assert_updates_match_transform(factory, arrays, dtype, err_msg, n_hist=n_hist):
     tfm = factory()
     tfm.transform(consistency_ga([a[:n_hist] for a in arrays], dtype))
     updates, expected = [], []
@@ -340,10 +340,30 @@ def test_update_matches_transform(name, skipna, series, dtype):
     check_update_matches_transform(name, skipna, series, dtype)
 
 
-# without skipna the updates are what they always were: a group whose lagged
-# history had no value never seeds, and a NaN anywhere else is unspecified
+# without skipna a NaN after the leading run is unspecified
 @pytest.mark.parametrize("name", list(update_consistency_tfms))
 @pytest.mark.parametrize("series", skipna_series)
 @pytest.mark.parametrize("dtype", [np.float32, np.float64])
 def test_update_matches_transform_with_skipna(name, series, dtype):
     check_update_matches_transform(name, True, series, dtype)
+
+
+# a history no longer than the lag has no lagged value either, so the driver
+# skips it, and the first update must seed it as the transform does, with or
+# without skipna (Nixtla/mlforecast#860)
+@pytest.mark.parametrize("name", list(update_consistency_tfms))
+@pytest.mark.parametrize("skipna", [False, True])
+@pytest.mark.parametrize("n_short", [0, 1, 2])
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_update_matches_transform_after_a_short_history(name, skipna, n_short, dtype):
+    rng = np.random.default_rng(0)
+    arrays = [consistency_series("clean", rng) for _ in range(2)]
+    for lag in (1, 2):
+        factory = functools.partial(update_consistency_tfms[name], lag, skipna)
+        assert_updates_match_transform(
+            factory,
+            arrays,
+            dtype,
+            err_msg=f"{name} lag={lag} skipna={skipna} n_short={n_short}",
+            n_hist=n_short,
+        )

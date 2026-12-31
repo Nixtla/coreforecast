@@ -397,13 +397,16 @@ class _ExpandingCounted(_ExpandingBase):
 
     def _keep(self, x: np.ndarray) -> np.ndarray:
         """Which incoming values enter the accumulator."""
-        if not self.skipna:
-            return np.ones(x.shape, dtype=bool)
         # the driver fills the row of a group it skipped with NaN: its lagged
-        # history had no value, so there is nothing to add to and the first
-        # value seeds it, as the transform does after a leading run of NaNs
+        # history had no value (too short for the lag, empty or all NaN), so
+        # there is nothing to add to and the first value seeds it, as the
+        # transform does
         self.stats_[np.isnan(self.stats_[:, 0])] = 0.0
-        return ~np.isnan(x)
+        if self.skipna:
+            return ~np.isnan(x)
+        # before the first value, a NaN is still part of the leading run the
+        # driver strips, or the group is still shorter than the lag
+        return ~(np.isnan(x) & (self.stats_[:, 0] == 0.0))
 
 
 class ExpandingMean(_ExpandingCounted):
@@ -476,7 +479,7 @@ class _ExpandingComp(_ExpandingBase):
         # group the driver skipped because its lagged history had no value,
         # takes the first one
         comp_fn = self._skipna_comp_fn if self.skipna else self._comp_fn
-        self.stats_ = comp_fn(self.stats_, x)
+        self.stats_ = np.where(np.isnan(self.stats_), x, comp_fn(self.stats_, x))
         return self.stats_
 
 
@@ -552,12 +555,11 @@ class ExponentiallyWeightedMean(_BaseLagTransform):
         x = ga._index_from_end(self._update_lag)
         ewm = self.alpha * x + (1 - self.alpha) * self.stats_
         if self.skipna:
-            # a NaN forward-fills the previous mean, and a NaN state, a group
-            # the driver skipped because its lagged history had no value, takes
-            # the first one
+            # a NaN forward-fills the previous mean
             ewm = np.where(np.isnan(x), self.stats_, ewm)
-            ewm = np.where(np.isnan(self.stats_), x, ewm)
-        self.stats_ = ewm
+        # a NaN state, a group the driver skipped because its lagged history had
+        # no value, takes the first one
+        self.stats_ = np.where(np.isnan(self.stats_), x, ewm)
         return self.stats_
 
     def take(self, idxs: np.ndarray) -> "ExponentiallyWeightedMean":
